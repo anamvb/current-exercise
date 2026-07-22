@@ -1,0 +1,35 @@
+store_id,store_name,city,variant_id,quantity
+atelier-bcn,Atelier Barcelona,Barcelona,hexagonal-overshirt-ink-l,3
+atelier-bcn,Atelier Barcelona,Barcelona,hexagonal-overshirt-ink-m,2
+atelier-bcn,Atelier Barcelona,Barcelona,event-storm-knit-black-l,2
+atelier-bcn,Atelier Barcelona,Barcelona,event-storm-knit-black-m,5
+atelier-bcn,Atelier Barcelona,Barcelona,domain-event-tee-white-m,9
+atelier-bcn,Atelier Barcelona,Barcelona,domain-event-tee-white-l,7
+atelier-bcn,Atelier Barcelona,Barcelona,aggregate-hoodie-graphite-l,4
+atelier-bcn,Atelier Barcelona,Barcelona,observability-jacket-black-l,3
+atelier-bcn,Atelier Barcelona,Barcelona,merge-conflict-jeans-indigo-m,6
+atelier-bcn,Atelier Barcelona,Barcelona,pure-function-tee-black-l,8
+atelier-bcn,Atelier Barcelona,Barcelona,value-object-shirt-white-m,4
+atelier-bcn,Atelier Barcelona,Barcelona,atelier-tote-canvas,24
+atelier-lcg,Atelier A Coruña,A Coruña,event-storm-knit-black-l,4
+atelier-lcg,Atelier A Coruña,A Coruña,event-storm-knit-ecru-s,3
+atelier-lcg,Atelier A Coruña,A Coruña,hexagonal-overshirt-moss-m,2
+atelier-lcg,Atelier A Coruña,A Coruña,observability-jacket-black-m,5
+atelier-lcg,Atelier A Coruña,A Coruña,observability-jacket-olive-m,3
+atelier-lcg,Atelier A Coruña,A Coruña,circuit-breaker-knit-charcoal-m,6
+atelier-lcg,Atelier A Coruña,A Coruña,circuit-breaker-knit-rust-l,3
+atelier-lcg,Atelier A Coruña,A Coruña,bounded-context-trousers-navy-l,4
+atelier-lcg,Atelier A Coruña,A Coruña,null-pointer-tee-black-m,7
+atelier-lcg,Atelier A Coruña,A Coruña,facade-overshirt-teal-l,2
+atelier-lcg,Atelier A Coruña,A Coruña,atelier-tote-canvas,15
+atelier-cor,Atelier Córdoba,Córdoba,ubiquitous-chinos-sand-l,5
+atelier-cor,Atelier Córdoba,Córdoba,ubiquitous-chinos-sand-m,3
+atelier-cor,Atelier Córdoba,Córdoba,ubiquitous-chinos-olive-m,2
+atelier-cor,Atelier Córdoba,Córdoba,hexagonal-overshirt-ink-l,2
+atelier-cor,Atelier Córdoba,Córdoba,idempotent-shirt-navy-m,5
+atelier-cor,Atelier Córdoba,Córdoba,idempotent-shirt-white-m,4
+atelier-cor,Atelier Córdoba,Córdoba,merge-conflict-jeans-black-m,3
+atelier-cor,Atelier Córdoba,Córdoba,pure-function-tee-white-m,6
+atelier-cor,Atelier Córdoba,Córdoba,refactor-utility-vest-graphite-m,3
+atelier-cor,Atelier Córdoba,Córdoba,domain-event-tee-navy-l,0
+atelier-cor,Atelier Córdoba,Córdoba,atelier-tote-canvas,18

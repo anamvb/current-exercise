@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+
+# Bootstrap de worktrees: cuando haces `git worktree add`, git ejecuta este
+# hook DENTRO del worktree recién creado y monta su entorno aislado: base de
+# datos propia, puerto propio y la app corriendo, sin tocar el árbol principal.
+#
+# Está activo porque el repo configura `git config core.hooksPath .githooks`.
+# Al ser una ruta relativa, git la resuelve contra el árbol activo: este mismo
+# fichero existe en cada worktree porque va commiteado en el repo.
+
+set -euo pipefail
+
+main() {
+	is_branch_checkout "${3:-0}" || exit 0
+	is_inside_a_worktree || exit 0
+
+	if already_initialized; then
+		revive_environment
+		exit 0
+	fi
+
+	echo ""
+	echo "🌱 Nuevo worktree detectado: montando su entorno aislado..."
+
+	main_tree=$(path_to_main_tree)
+	db="retail_wt_$(sanitized_worktree_name)"
+	postgres_port=$(shared_postgres_port)
+	port=$(free_app_port)
+
+	start_shared_postgres
+	create_database_with_schema_and_seed
+	write_env_local
+	clone_deps || install_deps
+	ensure_app_running
+	print_summary
+}
+
+# ── Guardas ───────────────────────────────────────────────────────────────────
+
+# git llama a post-checkout con flag 1 en checkouts de rama (worktree add
+# incluido) y con 0 en checkouts de fichero, que no nos interesan.
+is_branch_checkout() {
+	[[ "$1" == "1" ]]
+}
+
+# En el árbol principal, git-dir y git-common-dir son el mismo directorio;
+# en un worktree, no.
+is_inside_a_worktree() {
+	[[ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ]]
+}
+
+# git también dispara este hook en checkouts de rama posteriores dentro del
+# worktree; el .env.local escrito al crearlo es la marca de "ya montado".
+already_initialized() {
+	[[ -f .env.local ]] && grep -q "retail_wt_" .env.local
+}
+
+revive_environment() {
+	port=$(grep '^PORT=' .env.local | cut -d'=' -f2)
+	echo "✓ Worktree ya inicializado (PORT=${port})"
+	ensure_app_running
+}
+
+# ── Dónde está cada cosa ──────────────────────────────────────────────────────
+
+path_to_main_tree() {
+	dirname "$(git rev-parse --path-format=absolute --git-common-dir)"
+}
+
+sanitized_worktree_name() {
+	basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '_' | sed 's/_*$//'
+}
+
+# El puerto del Postgres compartido lo manda el .env.local del árbol principal
+# (55432 salvo que alguien lo haya cambiado ahí).
+shared_postgres_port() {
+	local configured
+	configured=$(grep -s '^POSTGRES_PORT=' "$main_tree/.env.local" | cut -d'=' -f2)
+	echo "${configured:-55432}"
+}
+
+# ── Base de datos ─────────────────────────────────────────────────────────────
+
+# El contenedor lo define el compose del árbol principal. Ojo: si ejecutásemos
+# `docker compose` a secas desde aquí, crearía OTRO proyecto compose (otro
+# contenedor); --project-directory apunta siempre al principal.
+compose() {
+	docker compose --project-directory "$main_tree" "$@"
+}
+
+start_shared_postgres() {
+	POSTGRES_PORT="$postgres_port" compose up -d --wait postgres 2>/dev/null ||
+		POSTGRES_PORT="$postgres_port" compose up -d postgres
+}
+
+# client-min-messages=warning: sin él, los "drop table if exists" del schema
+# llenan la pantalla de NOTICEs que parecen errores sin serlo.
+psql_in_container() {
+	compose exec -T -e PGOPTIONS="--client-min-messages=warning" postgres psql -U retail "$@"
+}
+
+database_exists() {
+	psql_in_container -d retail -tAc "select 1 from pg_database where datname='${db}'" | grep -q 1
+}
+
+create_database_with_schema_and_seed() {
+	if database_exists; then
+		echo "🐘 La base de datos ${db} ya existía; se reutiliza tal cual"
+		return 0
+	fi
+	echo "🐘 Creando base de datos ${db}..."
+	psql_in_container -d retail -c "create database ${db}" >/dev/null
+	psql_in_container -d "$db" -f /dev/stdin <database/schema.sql >/dev/null
+	psql_in_container -d "$db" -f /dev/stdin <database/seed.sql >/dev/null
+}
+
+# ── Puerto y .env.local ───────────────────────────────────────────────────────
+
+port_in_use() {
+	(echo >"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+}
+
+# "Libre" son dos cosas: que nadie escuche en él ahora Y que ningún otro
+# worktree lo tenga ya reservado en su .env.local. Sin lo segundo, crear varios
+# worktrees seguidos (sin arrancar sus apps entre medias) repartiría el mismo
+# puerto a todos.
+free_app_port() {
+	local reserved candidate
+	reserved=$(ports_reserved_by_worktrees)
+	for candidate in $(seq 3001 3010); do
+		grep -qx "$candidate" <<<"$reserved" && continue
+		port_in_use "$candidate" && continue
+		echo "$candidate"
+		return 0
+	done
+	echo "✗ No hay puertos libres entre 3001 y 3010" >&2
+	return 1
+}
+
+ports_reserved_by_worktrees() {
+	git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r tree; do
+		grep -hs '^PORT=' "$tree/.env.local" | cut -d'=' -f2 || true
+	done
+}
+
+# .env.local está gitignorado: cada árbol tiene el suyo y no viajan en commits.
+write_env_local() {
+	cat >.env.local <<-EOF
+		DATABASE_URL=postgres://retail:retail@localhost:${postgres_port}/${db}
+		POSTGRES_PORT=${postgres_port}
+		PORT=${port}
+	EOF
+}
+
+# ── Dependencias ──────────────────────────────────────────────────────────────
+
+# El árbol principal ya tiene un node_modules idéntico (mismo lockfile), así
+# que clonarlo evita el npm install por worktree, que en equipos corporativos
+# paga el antivirus fichero a fichero: cp -c clona en APFS (Mac) sin copiar
+# bytes; cp -l enlaza duro en ext4 (WSL), seguro porque npm reemplaza ficheros
+# con rename y nunca muta a través del enlace.
+clone_deps() {
+	[[ -d "$main_tree/node_modules" ]] || return 1
+	cmp -s package-lock.json "$main_tree/package-lock.json" || return 1
+	echo "📦 Clonando dependencias del árbol principal..."
+	cp -Rc "$main_tree/node_modules" node_modules 2>/dev/null && return 0
+	rm -rf node_modules
+	cp -Rla "$main_tree/node_modules" node_modules 2>/dev/null && return 0
+	rm -rf node_modules
+	return 1
+}
+
+install_deps() {
+	echo "📦 Instalando dependencias (solo tarda la primera vez)..."
+	npm install --no-audit --no-fund --prefer-offline --loglevel=error
+}
+
+# ── App ───────────────────────────────────────────────────────────────────────
+
+# La app arranca en background porque el hook tiene que terminar y el server
+# sobrevivirle. Sin redirigir stdout/stderr, git se quedaría esperando a que
+# el hijo los cerrase y `git worktree add` no volvería nunca.
+ensure_app_running() {
+	if port_in_use "$port"; then
+		echo "✓ App ya corriendo en http://localhost:${port}"
+		return 0
+	fi
+	nohup npm run dev >.dev.log 2>&1 </dev/null &
+	echo "🚀 App arrancando en http://localhost:${port} (log en .dev.log)"
+}
+
+print_summary() {
+	echo ""
+	echo "✅ Worktree listo:"
+	echo "   Base de datos:  ${db} (en el Postgres compartido, puerto ${postgres_port})"
+	echo "   App:            http://localhost:${port}"
+	echo ""
+}
+
+main "$@"

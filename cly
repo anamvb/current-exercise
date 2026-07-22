@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Marks the call as coming from inside current-exercise/ so hints skip the cd.
+cd "$(dirname "$0")/.." && CLY_FROM_EXERCISE=1 exec ./cly "$@"

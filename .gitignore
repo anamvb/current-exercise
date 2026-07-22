@@ -1,0 +1,9 @@
+.next
+node_modules
+coverage
+dist
+*.tsbuildinfo
+.env.local
+.dev.log
+.worktrees/
+next-env.d.ts
